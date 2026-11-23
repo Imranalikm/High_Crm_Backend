@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { getToken, connectManager } = require('./tokenFetch');
+const { getBaseUrl } = require('./mt5Config');
 
 // Gateway TxnType enum (see /swagger BalanceOP.transactionType)
 const TXN = Object.freeze({
@@ -29,7 +30,7 @@ const TXN = Object.freeze({
  */
 async function mt5BalanceOperation(loginid, amount, comment = '', transactionType) {
   const token = await getToken();
-  const mt5Url = `${process.env.EXTERNAL_API_BASE_URL}/Home/balanceOP`;
+  const mt5Url = `${await getBaseUrl()}/Home/balanceOP`;
   const value = Number(amount);
   const type = transactionType ?? (value < 0 ? TXN.WITHDRAWAL : TXN.DEPOSIT);
   const payload = {

@@ -64,6 +64,10 @@ async function authorizeUpload(req, res, next) {
           filename.startsWith(`ticket_${user.id}_`) ||
           await userCanSeeTicketFile(user.id, `/uploads/tickets/${path.basename(filename)}`);
         break;
+      case 'payment-qr':
+        // Company payment QR codes are shown to every logged-in client on the deposit page
+        allowed = true;
+        break;
       default:
         return res.status(404).json({ success: false, message: 'File not found.' });
     }

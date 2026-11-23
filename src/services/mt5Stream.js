@@ -14,12 +14,20 @@ const { Op } = require('sequelize');
 // `ws` package instead of Node's global WebSocket, so this works on Node 20 (global needs 22+)
 const WebSocket = require('ws');
 const { getToken } = require('../utils/tokenFetch');
+const mt5Config = require('../utils/mt5Config');
 const { getIo } = require('../config/socket');
 const { Mt5Account } = require('../models');
 
-const WS_BASE = (process.env.MT5_WS_URL || 'ws://144.91.127.72:6969/ws/accounts').replace(/\/ws\/.*$/, '');
-const ACCOUNTS_URL = `${WS_BASE}/ws/accounts`;
-const POSITIONS_URL = process.env.MT5_WS_POSITIONS_URL || `${WS_BASE}/ws/positions`;
+// Feed URLs come from the active MT5 server (Settings → MT5 Servers), resolved on every (re)connect
+async function feedUrls() {
+  const { wsUrl } = await mt5Config.getMt5Config();
+  const base = String(wsUrl || '').replace(/\/ws\/.*$/, '').replace(/\/+$/, '');
+  if (!base) throw new Error('No live feed URL configured for the active MT5 server');
+  return {
+    accounts: `${base}/ws/accounts`,
+    positions: process.env.MT5_WS_POSITIONS_URL || `${base}/ws/positions`,
+  };
+}
 
 const FLUSH_MS = Number(process.env.MT5_WS_FLUSH_MS || 1000);              // batch interval to browsers
 const OWNERS_REFRESH_MS = 60 * 1000;                                        // reload login -> user map
@@ -92,7 +100,7 @@ const shapePosition = (m) => ({
 });
 
 /* ── generic feed connection with reconnect ───────────────── */
-function createFeed({ name, url, onMessage, onOpen, onDown }) {
+function createFeed({ name, urlKey, onMessage, onOpen, onDown }) {
   const feed = { name, connected: false, ws: null, retryMs: 1000, lastMessageAt: 0 };
 
   const setConnected = (value) => {
@@ -113,6 +121,7 @@ function createFeed({ name, url, onMessage, onOpen, onDown }) {
   };
 
   async function connect() {
+    const url = (await feedUrls())[urlKey];
     const token = await getToken(); // fresh token on every (re)connect
     const socket = new WebSocket(`${url}?access_token=${encodeURIComponent(typeof token === 'string' ? token : '')}`);
     feed.ws = socket;
@@ -156,6 +165,12 @@ function createFeed({ name, url, onMessage, onOpen, onDown }) {
     scheduleReconnect();
   });
 
+  // Drop the current connection and reconnect right away (used when the active server changes)
+  feed.reconnect = () => {
+    feed.retryMs = 1000;
+    if (feed.ws) feed.ws.close(); // onclose schedules the reconnect against the new URL
+  };
+
   feed.checkStale = () => {
     if (feed.ws && feed.ws.readyState === WebSocket.OPEN && Date.now() - feed.lastMessageAt > STALE_MS) {
       console.warn(`[MT5 Stream:${name}] No data for ${STALE_MS / 60000} min, forcing reconnect`);
@@ -169,7 +184,7 @@ function createFeed({ name, url, onMessage, onOpen, onDown }) {
 /* ── accounts feed ────────────────────────────────────────── */
 const accountsFeed = createFeed({
   name: 'accounts',
-  url: ACCOUNTS_URL,
+  urlKey: 'accounts',
   onMessage: (msg) => {
     if (msg.type !== 'account' || msg.login == null) return;
     const login = String(msg.login);
@@ -191,7 +206,7 @@ function removePosition(id) {
 
 const positionsFeed = createFeed({
   name: 'positions',
-  url: POSITIONS_URL,
+  urlKey: 'positions',
   // The gateway re-sends a snapshot on every subscribe, so start from a clean
   // slate: positions closed while we were disconnected must not linger.
   onOpen: () => {
@@ -331,6 +346,16 @@ async function start() {
   setInterval(() => { accountsFeed.checkStale(); positionsFeed.checkStale(); }, 60 * 1000);
   accountsFeed.start();
   positionsFeed.start();
+
+  // Active MT5 server switched: forget the old server's live data and reconnect
+  mt5Config.events.on('change', () => {
+    console.log('[MT5 Stream] MT5 server settings changed, reconnecting feeds');
+    latest.clear();
+    pendingAccounts = new Map();
+    dirtyBalances.clear();
+    accountsFeed.reconnect();
+    positionsFeed.reconnect();
+  });
 }
 
 module.exports = {

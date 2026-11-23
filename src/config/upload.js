@@ -101,8 +101,44 @@ const ticketUpload = multer({
   }
 });
 
+// Storage config for company payment QR codes (Settings → Payment Methods)
+const paymentQrUploadDir = path.join(process.cwd(), 'uploads', 'payment-qr');
+if (!fs.existsSync(paymentQrUploadDir)) {
+  fs.mkdirSync(paymentQrUploadDir, { recursive: true });
+}
+
+const paymentQrStorage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    cb(null, paymentQrUploadDir);
+  },
+  filename: function (req, file, cb) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const random = Math.random().toString(36).slice(2, 8);
+    cb(null, `qr_${Date.now()}_${random}${ext}`);
+  }
+});
+
+// Images only — the QR is rendered in an <img> on the client deposit page
+const paymentQrUpload = multer({
+  storage: paymentQrStorage,
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['.png', '.jpg', '.jpeg', '.webp'];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowedTypes.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('QR code must be a PNG, JPG or WEBP image.'), false);
+    }
+  },
+  limits: {
+    fileSize: 5 * 1024 * 1024 // 5MB max
+  }
+});
+
 module.exports = {
   kycUpload,
   depositUpload,
-  ticketUpload
+  ticketUpload,
+  paymentQrUpload,
+  paymentQrUploadDir
 };

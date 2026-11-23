@@ -1,10 +1,14 @@
 const axios = require('axios');
 const { Deposit, Mt5Account, User, sequelize, CrmGroup } = require('../models');
 const { getToken, connectManager } = require('../utils/tokenFetch');
+const { getBaseUrl } = require('../utils/mt5Config');
 const { Op } = require('sequelize');
 const geoip = require('geoip-lite');
 const { emitFinanceUpdate } = require('../utils/financeEvents');
-const { BANK_ACCOUNTS, UPI } = require('../config/paymentDetails');
+const { getClientPaymentMethods, findClientPaymentMethod } = require('./paymentMethod.controller');
+
+// Deposit page method id → payment method type
+const DEPOSIT_TYPE_TO_METHOD = { bank: 'bank', upi: 'upi', crypto: 'usdt' };
 
 const INDIA_NAMES = ['in', 'ind', 'india'];
 
@@ -36,17 +40,22 @@ function resolveBankRegion(req) {
    PAYMENT DETAILS (company accounts shown on the deposit page)
    ─────────────────────────────────────────────────────────── */
 const getPaymentDetails = async (req, res) => {
-  const { region, country, source } = resolveBankRegion(req);
-  res.json({
-    success: true,
-    data: {
-      region,
-      detectedCountry: country,
-      detectedFrom: source,
-      bank: BANK_ACCOUNTS[region],
-      upi: UPI
-    }
-  });
+  try {
+    const { region, country, source } = resolveBankRegion(req);
+    const methods = await getClientPaymentMethods(region);
+    res.json({
+      success: true,
+      data: {
+        region,
+        detectedCountry: country,
+        detectedFrom: source,
+        methods
+      }
+    });
+  } catch (err) {
+    console.error('getPaymentDetails error:', err.message || err);
+    res.status(500).json({ success: false, message: 'Failed to load payment details.' });
+  }
 };
 
 /* ────────────────────────────────────────────────────────────
@@ -58,7 +67,7 @@ const createDeposit = async (req, res) => {
     const isAdmin = req.user?.role?.type === 'admin';
     const {
       accountId, amount, transactionId, note,
-      comment, type, userId   
+      comment, type, userId, paymentMethodId
     } = req.body;
 
     if (!accountId || !amount) {
@@ -97,7 +106,7 @@ const createDeposit = async (req, res) => {
     let mt5DealId = null;
     if (isAdmin) {
       const token = await getToken();
-      const mt5Url = `${process.env.EXTERNAL_API_BASE_URL}/Home/balanceOP`;
+      const mt5Url = `${await getBaseUrl()}/Home/balanceOP`;
       const payload = { loginid: Number(accountId), amount: Number(amount), txnType: 0, description: note || '', comment: comment || '' };
       
       let mt5Response;
@@ -122,11 +131,22 @@ const createDeposit = async (req, res) => {
       await mt5Account.save({ transaction });
     }
 
-    /* Record which company account the client was shown for bank transfers */
+    /* Record which company account the client paid into (must be one they are currently shown) */
     let userNote = note || '';
-    if (!isAdmin && type === 'bank') {
+    let paymentMethod = null;
+    const methodType = DEPOSIT_TYPE_TO_METHOD[type];
+    if (!isAdmin && methodType) {
+      if (!paymentMethodId) {
+        await transaction.rollback();
+        return res.status(400).json({ message: 'Please choose the account you paid into.' });
+      }
       const { region } = resolveBankRegion(req);
-      userNote = `${userNote} (${region === 'IN' ? 'IN' : 'International'} bank account)`.trim();
+      paymentMethod = await findClientPaymentMethod(paymentMethodId, methodType, region);
+      if (!paymentMethod) {
+        await transaction.rollback();
+        return res.status(400).json({ message: 'This payment method is no longer available. Please refresh and choose another.' });
+      }
+      userNote = `${userNote} (${paymentMethod.label})`.trim();
     }
 
     /* Save deposit record */
@@ -142,6 +162,8 @@ const createDeposit = async (req, res) => {
         depositProof:  !isAdmin && req.file ? `/uploads/deposits/${req.file.filename}` : (!isAdmin ? '' : undefined),
         createdBy:     req.user.id,
         createdFor,
+        paymentMethodId:       paymentMethod ? paymentMethod.id : null,
+        paymentMethodSnapshot: paymentMethod,
         role:          isAdmin ? 'admin' : 'user',
         status:        isAdmin ? 'approved' : 'pending',
       },
@@ -192,7 +214,7 @@ const approveDeposit = async (req, res) => {
 
     /* External credit */
     const token = await getToken();
-    const mt5Url = `${process.env.EXTERNAL_API_BASE_URL}/Home/balanceOP`;
+    const mt5Url = `${await getBaseUrl()}/Home/balanceOP`;
     const payload = { loginid: Number(deposit.accountId), amount: Number(deposit.amount), txnType: 0, description: deposit.note || '', comment: deposit.comment || '' };
     
     console.log(`[approveDeposit] MT5 REQUEST deposit #${id} → POST ${mt5Url}`, payload);

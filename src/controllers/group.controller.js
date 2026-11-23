@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { Mt5Group } = require('../models');
 const { getToken, connectManager } = require('../utils/tokenFetch');
+const { getBaseUrl } = require('../utils/mt5Config');
 
 /**
  * Fetch groups from MT5 external API and store in our DB
@@ -9,7 +10,8 @@ const fetchAndStoreMt5Groups = async (req, res, next) => {
   try {
     const token = await getToken();
 
-    const fetchGroups = () => axios.get(`${process.env.EXTERNAL_API_BASE_URL}/Home/groupInfo/*`, {
+    const baseUrl = await getBaseUrl();
+    const fetchGroups = () => axios.get(`${baseUrl}/Home/groupInfo/*`, {
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',

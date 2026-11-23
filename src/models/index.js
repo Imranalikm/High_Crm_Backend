@@ -17,6 +17,10 @@ const AppNotification = require('./AppNotification');
 const BankAccount = require('./BankAccount');
 const DemoAccountSetting = require('./DemoAccountSetting');
 const BalanceOperation = require('./BalanceOperation');
+const PaymentMethod = require('./PaymentMethod');
+const PaymentMethodSetting = require('./PaymentMethodSetting');
+const Mt5Server = require('./Mt5Server');
+const Mt5ServerLog = require('./Mt5ServerLog');
 
 // User <-> Role association
 User.belongsTo(Role, { foreignKey: 'roleId', as: 'role' });
@@ -127,5 +131,9 @@ module.exports = {
   AppNotification,
   BankAccount,
   DemoAccountSetting,
-  BalanceOperation
+  BalanceOperation,
+  PaymentMethod,
+  PaymentMethodSetting,
+  Mt5Server,
+  Mt5ServerLog
 };

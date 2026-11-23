@@ -9,6 +9,7 @@ const axios = require('axios');
 const { Op } = require('sequelize');
 const { Mt5Account, User } = require('../models');
 const { getToken, connectManager } = require('./tokenFetch');
+const { getBaseUrl } = require('./mt5Config');
 
 const READ_ONLY_PATHS = [
   /^\/Home\/getPendingOrder\/[^/]+$/,
@@ -26,7 +27,7 @@ async function gatewayRead(method, path, body) {
     throw new Error(`mt5Gateway: ${path} is not an allowed read-only endpoint`);
   }
   const token = await getToken();
-  const url = `${process.env.EXTERNAL_API_BASE_URL}${path}`;
+  const url = `${await getBaseUrl()}${path}`;
   const cfg = { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, timeout: 20000 };
   const run = () => (method === 'get' ? axios.get(url, cfg) : axios.post(url, body, cfg));
   try {

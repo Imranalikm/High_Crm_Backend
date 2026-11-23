@@ -9,7 +9,8 @@ const VALID_COUNTRIES = require('../utils/countries.constant');
 const mt5Stream = require('../services/mt5Stream');
 const { notifyUser } = require('../utils/notifyUser');
 
-const MT5_SERVER_NAME = process.env.MT5_SERVER_NAME || 'Agile';
+// Server name / gateway URL come from the active MT5 server (Settings → MT5 Servers)
+const { getBaseUrl, getServerName } = require('../utils/mt5Config');
 
 
 // Generate random password
@@ -30,7 +31,7 @@ function generateRandomPassword(length = 10) {
  */
 async function provisionOnMt5({ groupName, name, country, balance, leverage, mPassword, iPassword }) {
   const token = await getToken();
-  const mt5Url = `${process.env.EXTERNAL_API_BASE_URL}/Home/createAccount`;
+  const mt5Url = `${await getBaseUrl()}/Home/createAccount`;
   // Look up the CRM Group to get the mapped MT5 Group Name
   const crmGroupRec = await CrmGroup.findOne({ where: { name: groupName } });
   const mappedMt5GroupName = crmGroupRec && crmGroupRec.mt5GroupName ? crmGroupRec.mt5GroupName : groupName;
@@ -101,6 +102,7 @@ async function provisionOnMt5({ groupName, name, country, balance, leverage, mPa
 }
 
 const createMT5Account = async (req, res) => {
+  const MT5_SERVER_NAME = await getServerName().catch(() => process.env.MT5_SERVER_NAME || 'Agile');
   try {
     const isAdmin = req.user?.role?.type === 'admin';
 
@@ -231,6 +233,7 @@ const createMT5Account = async (req, res) => {
  * Public: instantly create an MT5 demo account (no CRM user).
  */
 const createDemoMT5Account = async (req, res) => {
+  const MT5_SERVER_NAME = await getServerName().catch(() => process.env.MT5_SERVER_NAME || 'Agile');
   try {
     const name = String(req.body.name || '').trim();
     const email = String(req.body.email || '').trim().toLowerCase();
@@ -564,7 +567,7 @@ const updateMT5Password = async (req, res) => {
 
     // Call MT5 API
     const token = await getToken();
-    const mt5Url = `${process.env.EXTERNAL_API_BASE_URL}/Home/updatePwd`;
+    const mt5Url = `${await getBaseUrl()}/Home/updatePwd`;
 
     const payload = {
       loginId: parseInt(accountid),

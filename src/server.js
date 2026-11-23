@@ -38,6 +38,14 @@ async function startServer() {
         console.warn('[Database] mt5_accounts demo columns warning:', e.message);
       }
 
+      // Which company payment account a deposit was paid into
+      try {
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "paymentMethodId" INTEGER;');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "paymentMethodSnapshot" JSONB;');
+      } catch(e) {
+        console.warn('[Database] deposits payment method columns warning:', e.message);
+      }
+
       console.log('[Database] Checked columns on tickets, bank_accounts and mt5_accounts.');
     } catch (e) {
       console.warn('[Database] Optional sync warning:', e.message);
@@ -48,6 +56,12 @@ async function startServer() {
 
     // Seed database with initial roles, modules, permissions matrix and default Super Admin user
     await seedDatabase();
+
+    // First run only: move the previously hardcoded company payment accounts into the database
+    await require('./controllers/paymentMethod.controller').seedDefaultPaymentMethods();
+
+    // First run only: import the MT5 gateway/manager settings from .env as the active MT5 server
+    await require('./controllers/mt5Server.controller').seedMt5ServerFromEnv();
 
     // Create HTTP server
     const server = http.createServer(app);

@@ -16,6 +16,8 @@ const notificationRoutes = require('./notification.routes');
 const bankAccountRoutes = require('./bankAccount.routes');
 const demoSettingRoutes = require('./demoSetting.routes');
 const balanceOperationRoutes = require('./balanceOperation.routes');
+const paymentMethodRoutes = require('./paymentMethod.routes');
+const mt5ServerRoutes = require('./mt5Server.routes');
 
 router.use('/auth', authRoutes);
 router.use('/roles', roleRoutes);
@@ -33,6 +35,8 @@ router.use('/notifications', notificationRoutes);
 router.use('/bank-accounts', bankAccountRoutes);
 router.use('/demo-settings', demoSettingRoutes);
 router.use('/balance-operations', balanceOperationRoutes);
+router.use('/payment-methods', paymentMethodRoutes);
+router.use('/mt5-servers', mt5ServerRoutes);
 
 // Root API healthcheck endpoint
 

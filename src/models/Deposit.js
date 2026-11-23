@@ -54,6 +54,16 @@ const Deposit = sequelize.define('Deposit', {
   createdFor: {
     type: DataTypes.INTEGER,
     allowNull: true
+  },
+  // Company receiving account the client paid into (Settings → Payment Methods)
+  paymentMethodId: {
+    type: DataTypes.INTEGER,
+    allowNull: true
+  },
+  // Copy of that account's details at deposit time, so later edits don't rewrite history
+  paymentMethodSnapshot: {
+    type: DataTypes.JSONB,
+    allowNull: true
   }
 }, {
   tableName: 'deposits',
