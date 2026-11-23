@@ -140,7 +140,10 @@ function createFeed({ name, urlKey, onMessage, onOpen, onDown }) {
       let msg;
       try { msg = JSON.parse(String(data)); } catch { return; } // ws delivers a Buffer
       if (msg.type === 'status') {
-        if (msg.mt5Connected === false) console.warn(`[MT5 Stream:${name}] Gateway reports MT5 disconnected`);
+        if (msg.mt5Connected === false) {
+          console.warn(`[MT5 Stream:${name}] Gateway reports MT5 disconnected`);
+          require('./mt5Health').report('manager', false, new Error('Live feed: the gateway reports MT5 is disconnected'));
+        }
         return;
       }
       onMessage(msg);

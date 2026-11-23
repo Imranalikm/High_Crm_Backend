@@ -48,6 +48,12 @@ const initSocket = (server) => {
       console.log(`[Socket.io] User ${socket.user.id} joined admin_room`);
     }
 
+    // Staff: current MT5 connection health (drives the admin failure banner + alarm)
+    socket.on('mt5:health:snapshot', () => {
+      if (!socket.user.role || socket.user.role.type === 'user') return;
+      socket.emit('mt5:health', require('../services/mt5Health').snapshot());
+    });
+
     // Client asks for the current live MT5 snapshot (filtered to what it may see)
     socket.on('mt5:snapshot', () => {
       const mt5Stream = require('../services/mt5Stream'); // lazy: avoids circular require

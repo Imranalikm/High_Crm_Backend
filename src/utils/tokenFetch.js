@@ -1,9 +1,14 @@
 const axios = require('axios');
 const { getMt5Config } = require('./mt5Config');
 
+// Live calls (no explicit config) report to the health monitor; lazy require avoids a load cycle
+const reportHealth = (component, ok, err) => {
+  try { require('../services/mt5Health').report(component, ok, err); } catch { /* monitor not loaded */ }
+};
+
 /**
  * Gateway API token. Uses the active MT5 server (Settings → MT5 Servers) unless an explicit
- * config is passed (used by "Test connection" before a server is activated).
+ * config is passed (used by "Test connection" and the health probe).
  */
 const getToken = async (config) => {
   const cfg = config || await getMt5Config();
@@ -13,12 +18,15 @@ const getToken = async (config) => {
       password: cfg.apiPassword,
     }, { timeout: config ? 15000 : 0 });
 
-    // The structure returned by your external API may vary slightly. Assuming response.data.token is correct based on provided code.
     const token = response.data.token || response.data;
+    if (!config) reportHealth('api', true);
     return token;
   } catch (error) {
     console.error("❌ Error fetching token:", error.message);
-    throw new Error("Failed to fetch external API token");
+    if (!config) reportHealth('api', false, error);
+    const wrapped = new Error("Failed to fetch external API token");
+    wrapped.cause = error;
+    throw wrapped;
   }
 };
 
@@ -37,12 +45,15 @@ const connectManager = async (token, config) => {
       timeout: config ? 20000 : 0
     });
 
-    // The structure depends on the API. Just checking if it threw an error.
     console.log("🛠️ Manager connection response:", response.data);
+    if (!config) reportHealth('manager', true);
     return response.data;
   } catch (error) {
     console.error("❌ Error connecting manager:", error.message);
-    throw new Error("Failed to connect external API manager");
+    if (!config) reportHealth('manager', false, error);
+    const wrapped = new Error("Failed to connect external API manager");
+    wrapped.cause = error;
+    throw wrapped;
   }
 };
 

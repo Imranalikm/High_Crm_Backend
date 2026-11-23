@@ -289,7 +289,82 @@ async function seedMt5ServerFromEnv() {
   console.log('[MT5 Servers] Imported MT5 connection from .env as the active server.');
 }
 
+/* ────────────────────────────────────────────────────────────
+   Connection health + failure alerts
+   ─────────────────────────────────────────────────────────── */
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function alertSettingsView() {
+  const mt5Health = require('../services/mt5Health');
+  const settings = await mt5Health.getAlertSettings();
+  const emails = Array.isArray(settings.emails) ? settings.emails : [];
+  return {
+    emailEnabled: settings.emailEnabled,
+    emails,
+    // Who actually gets the email (the list above, or every Super Admin when it is empty)
+    recipients: await mt5Health.alertRecipients(settings),
+    usingSuperAdmins: emails.length === 0,
+  };
+}
+
+async function getHealth(req, res, next) {
+  try {
+    const mt5Health = require('../services/mt5Health');
+    return res.status(200).json({ success: true, data: { ...mt5Health.snapshot(), alerts: await alertSettingsView() } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function checkHealth(req, res, next) {
+  try {
+    const mt5Health = require('../services/mt5Health');
+    await mt5Health.probe();
+    return res.status(200).json({ success: true, data: { ...mt5Health.snapshot(), alerts: await alertSettingsView() } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateAlertSettings(req, res, next) {
+  try {
+    const mt5Health = require('../services/mt5Health');
+    const settings = await mt5Health.getAlertSettings();
+    const updates = { updatedBy: req.user.id };
+    if (req.body.emailEnabled !== undefined) updates.emailEnabled = Boolean(req.body.emailEnabled);
+    if (req.body.emails !== undefined) {
+      if (!Array.isArray(req.body.emails)) return res.status(400).json({ success: false, message: 'emails must be a list.' });
+      const emails = [...new Set(req.body.emails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))];
+      const bad = emails.find((e) => !EMAIL_RE.test(e) || e.length > 254);
+      if (bad) return res.status(400).json({ success: false, message: `"${bad}" is not a valid email address.` });
+      if (emails.length > 20) return res.status(400).json({ success: false, message: 'Add at most 20 alert emails.' });
+      updates.emails = emails;
+    }
+    await settings.update(updates);
+    await addLog(null, 'alerts_updated', req, { emailEnabled: settings.emailEnabled, emails: settings.emails.length });
+    return res.status(200).json({ success: true, message: 'Alert settings saved.', data: await alertSettingsView() });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function sendTestAlert(req, res, next) {
+  try {
+    const { sent, recipients } = await require('../services/mt5Health').sendTestAlert();
+    if (!recipients.length) return res.status(400).json({ success: false, message: 'There is no one to email. Add an alert email first.' });
+    if (!sent) return res.status(502).json({ success: false, message: 'The email could not be sent. Check the SMTP settings in .env.' });
+    return res.status(200).json({ success: true, message: `Test alert sent to ${recipients.join(', ')}.`, data: { recipients } });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
+  getHealth,
+  checkHealth,
+  updateAlertSettings,
+  sendTestAlert,
   listServers,
   listLogs,
   createServer,

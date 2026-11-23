@@ -18,6 +18,10 @@ router.use(authenticateToken);
 
 router.get('/', requirePermission('platform_settings', 'view'), controller.listServers);
 router.get('/logs', requirePermission('platform_settings', 'view'), controller.listLogs);
+router.get('/health', requirePermission('platform_settings', 'view'), controller.getHealth);
+router.post('/health/check', requirePermission('platform_settings', 'view'), controller.checkHealth);
+router.put('/alerts', requireSuperAdmin, controller.updateAlertSettings);
+router.post('/alerts/test', requireSuperAdmin, controller.sendTestAlert);
 router.post('/test', requireSuperAdmin, controller.testConnection);
 router.post('/', requireSuperAdmin, controller.createServer);
 router.put('/:id', requireSuperAdmin, controller.updateServer);

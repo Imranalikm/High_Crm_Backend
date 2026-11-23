@@ -552,7 +552,83 @@ async function sendKycApprovalEmail(toEmail, name) {
   }
 }
 
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/**
+ * MT5 connection alert for admins (gateway API or manager login failed / recovered).
+ * @param {string[]} recipients
+ * @param {{ kind: 'down'|'recovered'|'test', component: 'api'|'manager', serverLabel: string,
+ *           address?: string, error?: string, since?: Date, downFor?: string }} a
+ */
+async function sendMt5AlertEmail(recipients, a) {
+  if (!recipients?.length) return false;
+  const adminUrl = String(process.env.ADMIN_PORTAL_URL || process.env.CLIENT_PORTAL_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  const what = a.component === 'manager' ? 'MT5 manager login' : 'MT5 gateway API';
+  const isDown = a.kind === 'down';
+  const isTest = a.kind === 'test';
+  const color = isDown ? '#dc2626' : isTest ? '#2563eb' : '#16a34a';
+  const subject = isTest
+    ? 'Smatams - Test MT5 alert'
+    : isDown
+      ? `Smatams - ALERT: ${what} is failing`
+      : `Smatams - Resolved: ${what} is working again`;
+  const heading = isTest ? 'This is a test alert' : isDown ? `${what} is failing` : `${what} is working again`;
+  const intro = isTest
+    ? 'MT5 failure alerts reach this address. You will get an email like this if the gateway API or the manager login stops working.'
+    : isDown
+      ? (a.component === 'manager'
+        ? 'The CRM can reach the gateway, but the gateway cannot log in to the MT5 server with the manager account. Deposits, withdrawals, balance operations and new accounts will fail until this is fixed.'
+        : 'The CRM cannot log in to the MT5 gateway API. Deposits, withdrawals, balance operations, new accounts and the live feed will fail until this is fixed.')
+      : `The connection recovered${a.downFor ? ` after ${escapeHtml(a.downFor)}` : ''}. MT5 operations are going through again.`;
+
+  const row = (label, value) => (value
+    ? `<tr><td style="padding:6px 12px 6px 0;color:#64748b;font-size:13px;white-space:nowrap;vertical-align:top;">${label}</td><td style="padding:6px 0;color:#0f172a;font-size:13px;font-family:Consolas,monospace;word-break:break-all;">${escapeHtml(value)}</td></tr>`
+    : '');
+
+  const mailOptions = {
+    from: `"Smatams" <${process.env.EMAIL_USER}>`,
+    to: recipients.join(','),
+    subject,
+    html: `
+      <div style="font-family: 'Inter', sans-serif; color: #334155; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+        <div style="text-align: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9;">
+          <img src="cid:logo" alt="Smatams Logo" style="height: 40px; object-fit: contain; border: none;" />
+        </div>
+        <div style="border-left: 4px solid ${color}; padding: 4px 0 4px 14px; margin-bottom: 18px;">
+          <h2 style="color: ${color}; margin: 0; font-size: 20px;">${heading}</h2>
+        </div>
+        <p style="font-size: 15px; line-height: 1.6; color: #475569;">${intro}</p>
+        <table style="border-collapse: collapse; margin: 16px 0;">
+          ${row('Server', a.serverLabel)}
+          ${row('Address', a.address)}
+          ${row(isDown ? 'Failing since' : 'Time', (a.since || new Date()).toUTCString())}
+          ${row('Error', a.error)}
+        </table>
+        ${isDown ? '<p style="font-size: 14px; line-height: 1.6; color: #475569;">Check that the gateway is running and the credentials in Settings &rarr; MT5 servers are still valid. You will get another email when it recovers.</p>' : ''}
+        <p style="margin: 22px 0;"><a href="${adminUrl}/admin/settings/mt5-servers" style="background:#0f172a;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600;">Open MT5 servers</a></p>
+        <p style="font-size: 13px; color: #94a3b8; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px; text-align: center;">Automatic alert from the Smatams CRM. Change who receives it in Settings &rarr; MT5 servers.</p>
+      </div>
+    `,
+    attachments: [{
+      filename: 'logo.png',
+      path: path.join(__dirname, 'logo.png'),
+      cid: 'logo',
+      contentDisposition: 'inline'
+    }]
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    console.log(`[Email] MT5 ${a.kind} alert sent to ${recipients.length} recipient(s). Message ID: ${info.messageId}`);
+    return true;
+  } catch (error) {
+    console.error('[Email Error] Failed to send MT5 alert email:', error.message);
+    return false;
+  }
+}
+
 module.exports = {
+  sendMt5AlertEmail,
   sendOtpEmail,
   sendVerificationSuccessEmail,
   sendMt5CredentialsEmail,

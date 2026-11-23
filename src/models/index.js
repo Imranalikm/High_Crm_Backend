@@ -21,6 +21,7 @@ const PaymentMethod = require('./PaymentMethod');
 const PaymentMethodSetting = require('./PaymentMethodSetting');
 const Mt5Server = require('./Mt5Server');
 const Mt5ServerLog = require('./Mt5ServerLog');
+const Mt5AlertSetting = require('./Mt5AlertSetting');
 
 // User <-> Role association
 User.belongsTo(Role, { foreignKey: 'roleId', as: 'role' });
@@ -135,5 +136,6 @@ module.exports = {
   PaymentMethod,
   PaymentMethodSetting,
   Mt5Server,
-  Mt5ServerLog
+  Mt5ServerLog,
+  Mt5AlertSetting
 };

@@ -74,6 +74,9 @@ async function startServer() {
       console.error('[MT5 Stream] Failed to start:', e.message)
     );
 
+    // Watch the MT5 gateway API + manager login; alerts admins (email, in-app, sound) on failure
+    require('./services/mt5Health').start();
+
     // Start Express server listening
     server.listen(PORT, () => {
       console.log(`[Server] Server is running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode.`);
