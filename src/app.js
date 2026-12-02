@@ -50,7 +50,12 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 // Request parsing
-app.use(express.json());
+app.use(express.json({
+  // The IB CRM signs the exact bytes it sends.
+  verify: (req, res, buffer) => {
+    if (req.originalUrl.startsWith('/api/v1/integrations/')) req.rawBody = buffer;
+  }
+}));
 app.use(express.urlencoded({ extended: true }));
 
 // Serve uploaded files (login + ownership/admin check required)

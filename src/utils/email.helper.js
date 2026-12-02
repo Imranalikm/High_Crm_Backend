@@ -627,7 +627,28 @@ async function sendMt5AlertEmail(recipients, a) {
   }
 }
 
+/**
+ * Tells a newly approved IB how to reach their CRM user, which has no password of its own yet.
+ */
+async function sendIbWelcomeEmail(toEmail, name) {
+  const portalUrl = process.env.CLIENT_PORTAL_URL || 'http://localhost:5173';
+  await transporter.sendMail({
+    from: `"Smatams" <${process.env.EMAIL_USER}>`,
+    to: toEmail,
+    subject: 'Smatams - Your account is ready',
+    html: `
+      <div style="font-family: 'Inter', sans-serif; color: #334155; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <p>Hello ${name.replace(/[<>&"]/g, '')},</p>
+        <p>You have been approved as an introducing broker, and your Smatams account is ready.</p>
+        <p>To sign in the first time, open <a href="${portalUrl}">${portalUrl}</a>, choose <strong>Forgot password</strong> and enter this email address.</p>
+        <p>If you want to receive commission on MT5, open a live trading account after signing in. The first one you open becomes your payout account.</p>
+      </div>
+    `
+  });
+}
+
 module.exports = {
+  sendIbWelcomeEmail,
   sendMt5AlertEmail,
   sendOtpEmail,
   sendVerificationSuccessEmail,

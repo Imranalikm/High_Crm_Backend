@@ -17,6 +17,7 @@ const { getToken } = require('../utils/tokenFetch');
 const mt5Config = require('../utils/mt5Config');
 const { getIo } = require('../config/socket');
 const { Mt5Account } = require('../models');
+const ibTradeNotifier = require('./ibTradeNotifier');
 
 // Feed URLs come from the active MT5 server (Settings → MT5 Servers), resolved on every (re)connect
 async function feedUrls() {
@@ -202,7 +203,10 @@ const accountsFeed = createFeed({
 
 /* ── positions feed ───────────────────────────────────────── */
 function removePosition(id) {
+  const closed = positions.get(id);
   if (!positions.delete(id)) return;
+  // A closed position is a new closing order for the IB CRM to pay commission on
+  ibTradeNotifier.tradeClosed(closed.login, owners.get(closed.login));
   pendingPosUpserts.delete(id);
   pendingPosRemovals.add(id);
 }
@@ -237,6 +241,11 @@ const positionsFeed = createFeed({
 
     if (!owners.has(String(msg.login))) return; // only this CRM's accounts
     const pos = shapePosition(msg);
+    const prev = positions.get(id);
+    // Volume going down is a partial close: also a closing order
+    if (prev && Number(pos.volume) < Number(prev.volume)) {
+      ibTradeNotifier.tradeClosed(pos.login, owners.get(pos.login));
+    }
     positions.set(id, pos);
     pendingPosRemovals.delete(id);
     pendingPosUpserts.set(id, pos);
@@ -331,6 +340,12 @@ function positionsSnapshotFor(user) {
   return isStaff(user) ? [...positions.values()] : [];
 }
 
+/** Open positions on these logins (IB CRM integration). Only this CRM's accounts are held. */
+function positionsForLogins(logins) {
+  const wanted = new Set(logins.map(String));
+  return [...positions.values()].filter((p) => wanted.has(p.login));
+}
+
 function status() {
   return {
     connected: accountsFeed.connected,
@@ -366,6 +381,9 @@ module.exports = {
   refreshOwners,
   snapshotFor,
   positionsSnapshotFor,
+  positionsForLogins,
+  /** True while the positions feed is connected, so its snapshot is current. */
+  positionsLive: () => positionsFeed.connected,
   withLive,
   liveBalance,
   /** Latest live payload for one login, or undefined if none received yet. */

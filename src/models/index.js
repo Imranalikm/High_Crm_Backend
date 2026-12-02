@@ -22,6 +22,13 @@ const PaymentMethodSetting = require('./PaymentMethodSetting');
 const Mt5Server = require('./Mt5Server');
 const Mt5ServerLog = require('./Mt5ServerLog');
 const Mt5AlertSetting = require('./Mt5AlertSetting');
+const ClientReferral = require('./ClientReferral');
+const IbAccountRef = require('./IbAccountRef');
+
+// The IB CRM's change feed reports a deleted user through this mark.
+User.addHook('afterDestroy', async (user) => {
+  await ClientReferral.update({ deletedAt: new Date() }, { where: { userId: user.id } });
+});
 
 // User <-> Role association
 User.belongsTo(Role, { foreignKey: 'roleId', as: 'role' });
@@ -137,5 +144,7 @@ module.exports = {
   PaymentMethodSetting,
   Mt5Server,
   Mt5ServerLog,
-  Mt5AlertSetting
+  Mt5AlertSetting,
+  ClientReferral,
+  IbAccountRef
 };

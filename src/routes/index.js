@@ -15,10 +15,12 @@ const withdrawalRoutes = require('./withdrawal.routes');
 const notificationRoutes = require('./notification.routes');
 const bankAccountRoutes = require('./bankAccount.routes');
 const demoSettingRoutes = require('./demoSetting.routes');
+const integrationIbRoutes = require('./integrations.ib.routes');
 const balanceOperationRoutes = require('./balanceOperation.routes');
 const paymentMethodRoutes = require('./paymentMethod.routes');
 const mt5ServerRoutes = require('./mt5Server.routes');
 
+router.use('/v1/integrations/ib', integrationIbRoutes);
 router.use('/auth', authRoutes);
 router.use('/roles', roleRoutes);
 router.use('/users', userRoutes);

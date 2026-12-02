@@ -1,8 +1,25 @@
-const { User, Role, RolePermission, Module, Kyc, AppNotification } = require('../models');
+const { User, Role, RolePermission, Module, Kyc, AppNotification, ClientReferral } = require('../models');
 const { getIo } = require('../config/socket');
 const { generateAccessToken, generateRefreshToken, verifyRefreshToken } = require('../utils/jwt.helper');
 const { sendOtpEmail, sendVerificationSuccessEmail, sendPasswordResetEmail } = require('../utils/email.helper');
 const bcrypt = require('bcryptjs');
+
+/**
+ * Records the IB code from a referral link; the first code a user registers with wins. An
+ * unusable code is ignored rather than refused: the client can still register. Which IB it
+ * belongs to is decided by the IB CRM.
+ */
+async function saveReferral(userId, { referralCode, referralCapturedAt }) {
+  const code = typeof referralCode === 'string' ? referralCode.trim() : '';
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(code)) return;
+  const now = new Date();
+  const captured = new Date(referralCapturedAt);
+  const capturedAt = Number.isNaN(captured.getTime()) || captured > now ? now : captured;
+  await ClientReferral.findOrCreate({
+    where: { userId },
+    defaults: { userId, referralCode: code, capturedAt }
+  });
+}
 
 /**
  * Register a new user
@@ -66,6 +83,7 @@ async function register(req, res, next) {
         phone,
         roleId,
       });
+      await saveReferral(existingUser.id, req.body);
 
       // Generate and send new OTP for email verification
       const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
@@ -141,7 +159,8 @@ async function register(req, res, next) {
       roleId,
       status: 'pending'
     });
-          
+    await saveReferral(user.id, req.body);
+
     // Self audit update (User ID is now integer)
     await user.update({
       createdBy: user.id,
