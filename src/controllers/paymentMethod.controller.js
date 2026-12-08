@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { PaymentMethod, PaymentMethodSetting, sequelize } = require('../models');
 const { paymentQrUploadDir } = require('../config/upload');
+const fx = require('../services/fxRate');
 
 const TYPES = ['bank', 'upi', 'usdt'];
 const REGIONS = ['IN', 'INTL'];
@@ -173,6 +174,21 @@ async function getClientPaymentMethods(region) {
   return result;
 }
 
+/** INR per 1 USD currently set by the admin (0 = INR deposits off). */
+async function getUsdInrRate() {
+  return fx.getEffectiveRate();
+}
+
+// POST /payment-methods/refresh-rate: fetch the market rate now
+async function refreshUsdInrRate(req, res) {
+  try {
+    const settings = await fx.refreshRate();
+    return res.status(200).json({ success: true, data: { usdInrRate: Number(settings.usdInrRate) || 0, rateInfo: fx.describe(settings) } });
+  } catch (error) {
+    return res.status(502).json({ success: false, message: error.message });
+  }
+}
+
 /**
  * Look up a method a client is allowed to pay into right now (enabled, type switched on, right region).
  */
@@ -238,6 +254,8 @@ async function listPaymentMethods(req, res, next) {
       success: true,
       data: {
         settings: { bank: settings.bankEnabled, upi: settings.upiEnabled, usdt: settings.usdtEnabled },
+        usdInrRate: Number(settings.usdInrRate) || 0,
+        rateInfo: fx.describe(settings),
         methods
       }
     });
@@ -369,10 +387,47 @@ async function updateTypeSettings(req, res, next) {
     TYPES.forEach((type) => {
       if (req.body[type] !== undefined) updates[TYPE_SETTING_KEY[type]] = parseBool(req.body[type]);
     });
+    if (req.body.usdInrMode !== undefined) {
+      if (!['auto', 'manual'].includes(req.body.usdInrMode)) {
+        return res.status(400).json({ success: false, message: 'Rate mode must be auto or manual.' });
+      }
+      updates.usdInrMode = req.body.usdInrMode;
+    }
+    if (req.body.usdInrMarginPct !== undefined) {
+      const margin = Number(req.body.usdInrMarginPct);
+      if (!Number.isFinite(margin) || margin < 0 || margin > 10) {
+        return res.status(400).json({ success: false, message: 'Margin must be between 0 and 10 percent.' });
+      }
+      updates.usdInrMarginPct = Math.round(margin * 100) / 100;
+    }
+    if (req.body.usdInrRate !== undefined) {
+      const rate = Number(req.body.usdInrRate);
+      // manual rate; 0 switches INR deposits off
+      if (!Number.isFinite(rate) || rate < 0 || (rate > 0 && (rate < 10 || rate > 1000))) {
+        return res.status(400).json({ success: false, message: 'Enter a valid INR per 1 USD rate (or 0 to turn INR deposits off).' });
+      }
+      updates.usdInrRate = Math.round(rate * 10000) / 10000;
+    }
+    // In auto mode a manual rate is ignored: the rate always follows the market (+ margin)
+    if ((updates.usdInrMode ?? settings.usdInrMode) === 'auto') delete updates.usdInrRate;
     await settings.update(updates);
+
+    let warning;
+    if (settings.usdInrMode === 'auto') {
+      if (Number(settings.usdInrMarketRate) > 0) await fx.recomputeEffective(settings);
+      if (updates.usdInrMode === 'auto' || !(Number(settings.usdInrMarketRate) > 0)) {
+        try { await fx.refreshRate(); } catch (e) { warning = e.message; }
+        await settings.reload();
+      }
+    }
     return res.status(200).json({
       success: true,
-      data: { bank: settings.bankEnabled, upi: settings.upiEnabled, usdt: settings.usdtEnabled }
+      warning,
+      data: {
+        bank: settings.bankEnabled, upi: settings.upiEnabled, usdt: settings.usdtEnabled,
+        usdInrRate: Number(settings.usdInrRate) || 0,
+        rateInfo: fx.describe(settings)
+      }
     });
   } catch (error) {
     next(error);
@@ -389,5 +444,7 @@ module.exports = {
   updateTypeSettings,
   getClientPaymentMethods,
   findClientPaymentMethod,
+  getUsdInrRate,
+  refreshUsdInrRate,
   seedDefaultPaymentMethods
 };

@@ -34,6 +34,7 @@ function financeNotification(kind, r) {
     if (r.status === 'pending') return { type: 'deposit', title: 'Deposit request received', message: `Your deposit of ${money(r.amount)}${acc} is being reviewed.` };
     if (r.status === 'approved') return { type: 'deposit', title: 'Deposit approved', message: `${money(r.amount)} has been credited to your account${acc}.` };
     if (r.status === 'rejected') return { type: 'deposit', title: 'Deposit rejected', message: `Your deposit of ${money(r.amount)}${acc} was rejected.${reason}` };
+    if (r.status === 'reverted') return { type: 'deposit', title: 'Deposit reversed', message: `Your deposit of ${money(r.amount)}${acc} was reversed and the amount was withdrawn from your account.` };
     return null; // flagged etc. are internal
   }
   if (kind === 'withdrawal') {

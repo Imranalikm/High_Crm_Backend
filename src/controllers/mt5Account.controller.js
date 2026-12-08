@@ -1,6 +1,6 @@
 const axios = require('axios');
 const { Op } = require('sequelize');
-const { Mt5Account, User, CrmGroup } = require('../models');
+const { Mt5Account, User, CrmGroup, Deposit } = require('../models');
 const { getToken, connectManager } = require('../utils/tokenFetch');
 const { mt5BalanceOperation } = require('../utils/mt5Balance');
 const { sendMt5CredentialsEmail, sendMt5PasswordUpdateEmail } = require('../utils/email.helper');
@@ -476,12 +476,21 @@ const getMT5Accounts = async (req, res) => {
     });
 
     const crmGroups = await CrmGroup.findAll();
+    // One query: which of these accounts already have an approved deposit (not "first deposit" anymore)
+    const accountIds = accounts.map(a => String(a.accountid));
+    const funded = accountIds.length
+      ? await Deposit.findAll({ where: { accountId: accountIds, status: 'approved' }, attributes: ['accountId'], group: ['accountId'], raw: true })
+      : [];
+    const fundedSet = new Set(funded.map(d => String(d.accountId)));
     const accountsWithMinDeposit = accounts.map(acc => {
       const group = crmGroups.find(g => g.name === acc.groupName);
+      const isFirstDeposit = !fundedSet.has(String(acc.accountid));
       return {
         // Balance/equity/margin from the live MT5 feed (DB balance only follows CRM deposits)
         ...mt5Stream.withLive(acc.toJSON()),
-        minDeposit: group ? group.minDeposit : 0,
+        // Only the first deposit has a minimum; later deposits have none
+        isFirstDeposit,
+        minFirstDeposit: group ? Number(group.minFirstDeposit) || 0 : 0,
         groupType: group ? group.groupType : null
       };
     });

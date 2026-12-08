@@ -18,6 +18,7 @@ router.use(authenticateToken);
 
 router.get('/', requirePermission('platform_settings', 'view'), controller.listPaymentMethods);
 router.put('/settings', requirePermission('platform_settings', 'edit'), controller.updateTypeSettings);
+router.post('/refresh-rate', requirePermission('platform_settings', 'edit'), controller.refreshUsdInrRate);
 router.put('/reorder', requirePermission('platform_settings', 'edit'), controller.reorderPaymentMethods);
 router.post('/', requirePermission('platform_settings', 'edit'), uploadQr, controller.createPaymentMethod);
 router.put('/:id', requirePermission('platform_settings', 'edit'), uploadQr, controller.updatePaymentMethod);

@@ -8,8 +8,9 @@ const { getIo } = require('../config/socket');
  *
  * @param {'deposit'|'withdrawal'|'balance_operation'} kind
  * @param {object} record Sequelize instance or plain object (needs id, createdFor, status)
+ * @param {{notify?: boolean}} [options] notify:false refreshes screens but sends no client notification (e.g. a note edit)
  */
-function emitFinanceUpdate(kind, record) {
+function emitFinanceUpdate(kind, record, { notify = true } = {}) {
   try {
     if (!record) return;
     const payload = {
@@ -26,6 +27,8 @@ function emitFinanceUpdate(kind, record) {
   } catch (err) {
     console.warn('[financeEvents] emit failed:', err.message);
   }
+
+  if (!notify) return;
 
   // Client notification (lazy require: avoids a load-order cycle with models)
   try {

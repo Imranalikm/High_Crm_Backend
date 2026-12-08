@@ -46,6 +46,36 @@ async function startServer() {
         console.warn('[Database] deposits payment method columns warning:', e.message);
       }
 
+      // Deposit review/revert tracking, INR→USD conversion, and the 'reverted' status
+      try {
+        await sequelize.query(`ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "currency" VARCHAR(3) NOT NULL DEFAULT 'USD';`);
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "originalAmount" DECIMAL(15,2);');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "exchangeRate" DECIMAL(12,4);');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "reviewedBy" INTEGER;');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "reviewedAt" TIMESTAMP WITH TIME ZONE;');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "revertedBy" INTEGER;');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "revertedAt" TIMESTAMP WITH TIME ZONE;');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "revertReason" TEXT;');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "revertDealId" VARCHAR(255);');
+        await sequelize.query('ALTER TABLE "deposits" ADD COLUMN IF NOT EXISTS "updatedBy" INTEGER;');
+        await sequelize.query('ALTER TABLE "payment_method_settings" ADD COLUMN IF NOT EXISTS "usdInrRate" DECIMAL(12,4) NOT NULL DEFAULT 0;');
+        await sequelize.query(`ALTER TABLE "payment_method_settings" ADD COLUMN IF NOT EXISTS "usdInrMode" VARCHAR(10) NOT NULL DEFAULT 'auto';`);
+        await sequelize.query('ALTER TABLE "payment_method_settings" ADD COLUMN IF NOT EXISTS "usdInrMarketRate" DECIMAL(12,4);');
+        await sequelize.query('ALTER TABLE "payment_method_settings" ADD COLUMN IF NOT EXISTS "usdInrMarginPct" DECIMAL(5,2) NOT NULL DEFAULT 0;');
+        await sequelize.query('ALTER TABLE "payment_method_settings" ADD COLUMN IF NOT EXISTS "usdInrRateUpdatedAt" TIMESTAMP WITH TIME ZONE;');
+        await sequelize.query('ALTER TABLE "payment_method_settings" ADD COLUMN IF NOT EXISTS "usdInrRateSource" VARCHAR(255);');
+        // minDeposit is replaced by minFirstDeposit: carry old values over once (idempotent; the old columns stay unused)
+        await sequelize.query(`UPDATE "crm_groups" SET "minFirstDeposit" = "minDeposit", "minDeposit" = 0 WHERE COALESCE("minFirstDeposit", 0) = 0 AND COALESCE("minDeposit", 0) > 0;`);
+      } catch(e) {
+        console.warn('[Database] deposits review/currency columns warning:', e.message);
+      }
+      // Separate try: a failure here must not skip the column changes above (and vice versa)
+      try {
+        await sequelize.query(`ALTER TYPE "enum_deposits_status" ADD VALUE IF NOT EXISTS 'reverted';`);
+      } catch(e) {
+        console.warn("[Database] could not add 'reverted' to enum_deposits_status:", e.message);
+      }
+
       console.log('[Database] Checked columns on tickets, bank_accounts and mt5_accounts.');
     } catch (e) {
       console.warn('[Database] Optional sync warning:', e.message);
@@ -76,6 +106,9 @@ async function startServer() {
 
     // Watch the MT5 gateway API + manager login; alerts admins (email, in-app, sound) on failure
     require('./services/mt5Health').start();
+
+    // Keep the USD/INR rate for INR deposits fresh from the FX API (hourly)
+    require('./services/fxRate').start();
 
     // Start Express server listening
     server.listen(PORT, () => {

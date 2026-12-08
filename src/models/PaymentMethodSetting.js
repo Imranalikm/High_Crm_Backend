@@ -20,6 +20,18 @@ const PaymentMethodSetting = sequelize.define('PaymentMethodSetting', {
     type: DataTypes.BOOLEAN,
     defaultValue: true
   },
+  // INR per 1 USD, set by admin. 0 = INR deposits switched off.
+  usdInrRate: {
+    type: DataTypes.DECIMAL(12, 4),
+    allowNull: false,
+    defaultValue: 0
+  },
+  // 'auto': rate comes from the FX API (+ margin); 'manual': usdInrRate is typed by an admin
+  usdInrMode: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'auto' },
+  usdInrMarketRate: { type: DataTypes.DECIMAL(12, 4), allowNull: true },
+  usdInrMarginPct: { type: DataTypes.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
+  usdInrRateUpdatedAt: { type: DataTypes.DATE, allowNull: true },
+  usdInrRateSource: { type: DataTypes.STRING, allowNull: true },
   updatedBy: {
     type: DataTypes.INTEGER,
     allowNull: true

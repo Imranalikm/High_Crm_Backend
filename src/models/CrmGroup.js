@@ -32,10 +32,6 @@ const CrmGroup = sequelize.define('CrmGroup', {
     type: DataTypes.DECIMAL(10, 2),
     defaultValue: 0
   },
-  minDeposit: {
-    type: DataTypes.DECIMAL(10, 2),
-    defaultValue: 0
-  },
   minWithdrawal: {
     type: DataTypes.DECIMAL(10, 2),
     defaultValue: 0
@@ -43,10 +39,6 @@ const CrmGroup = sequelize.define('CrmGroup', {
   perProfileMaxAccount: {
     type: DataTypes.INTEGER,
     defaultValue: 5
-  },
-  firstDeposit: {
-    type: DataTypes.DECIMAL(10, 2),
-    defaultValue: 0
   },
   maxWithdrawalPerDay: {
     type: DataTypes.DECIMAL(15, 2),

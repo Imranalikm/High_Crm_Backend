@@ -10,6 +10,7 @@ const Mt5Account = require('./Mt5Account');
 const Ticket = require('./Ticket');
 const TicketMessage = require('./TicketMessage');
 const Deposit = require('./Deposit');
+const DepositAuditLog = require('./DepositAuditLog');
 const Withdrawal = require('./Withdrawal');
 const NotificationSetting = require('./NotificationSetting');
 const NotificationTemplate = require('./NotificationTemplate');
@@ -97,6 +98,10 @@ Deposit.belongsTo(User, { foreignKey: 'createdBy', as: 'creator' });
 User.hasMany(Deposit, { foreignKey: 'createdFor', as: 'receivedDeposits' });
 Deposit.belongsTo(User, { foreignKey: 'createdFor', as: 'recipient' });
 
+Deposit.hasMany(DepositAuditLog, { foreignKey: 'depositId', as: 'auditLogs' });
+DepositAuditLog.belongsTo(Deposit, { foreignKey: 'depositId', as: 'deposit' });
+DepositAuditLog.belongsTo(User, { foreignKey: 'actorId', as: 'actor' });
+
 // Mt5Account <-> Deposit
 // The provided snippet queries Mt5Account by string `accountid` instead of PK.
 // But we can link them conceptually.
@@ -133,6 +138,7 @@ module.exports = {
   Ticket,
   TicketMessage,
   Deposit,
+  DepositAuditLog,
   Withdrawal,
   NotificationSetting,
   NotificationTemplate,

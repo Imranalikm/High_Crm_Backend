@@ -3,7 +3,7 @@ const { CrmGroup } = require('../models');
 // Create a new CRM Group
 const createCrmGroup = async (req, res, next) => {
   try {
-    const numericFields = ['minFirstDeposit', 'minDeposit', 'minWithdrawal', 'perProfileMaxAccount', 'firstDeposit', 'maxWithdrawalPerDay', 'spreadStartFrom'];
+    const numericFields = ['minFirstDeposit', 'minWithdrawal', 'perProfileMaxAccount', 'maxWithdrawalPerDay', 'spreadStartFrom'];
     numericFields.forEach(field => {
       if (req.body[field] === '') req.body[field] = null;
     });
@@ -15,10 +15,8 @@ const createCrmGroup = async (req, res, next) => {
       groupType,
       currencyUnit,
       minFirstDeposit,
-      minDeposit,
       minWithdrawal,
       perProfileMaxAccount,
-      firstDeposit,
       maxWithdrawalPerDay,
       spreadStartFrom,
       accountOpenPolicy,
@@ -40,10 +38,8 @@ const createCrmGroup = async (req, res, next) => {
       groupType,
       currencyUnit,
       minFirstDeposit,
-      minDeposit,
       minWithdrawal,
       perProfileMaxAccount,
-      firstDeposit,
       maxWithdrawalPerDay,
       spreadStartFrom,
       accountOpenPolicy,
@@ -81,7 +77,7 @@ const updateCrmGroup = async (req, res, next) => {
   try {
     const { id } = req.params;
     
-    const numericFields = ['minFirstDeposit', 'minDeposit', 'minWithdrawal', 'perProfileMaxAccount', 'firstDeposit', 'maxWithdrawalPerDay', 'spreadStartFrom'];
+    const numericFields = ['minFirstDeposit', 'minWithdrawal', 'perProfileMaxAccount', 'maxWithdrawalPerDay', 'spreadStartFrom'];
     numericFields.forEach(field => {
       if (req.body[field] === '') req.body[field] = null;
     });
