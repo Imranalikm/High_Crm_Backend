@@ -20,6 +20,8 @@ async function startServer() {
     try {
       await sequelize.query('ALTER TABLE "ticket_messages" ADD COLUMN IF NOT EXISTS "attachments" JSONB;');
       await sequelize.query('ALTER TABLE "tickets" ADD COLUMN IF NOT EXISTS "attachments" JSONB;');
+      // Dashboard primary account (table itself is created by sync on first start)
+      try { await sequelize.query('ALTER TABLE IF EXISTS "user_preferences" ADD COLUMN IF NOT EXISTS "primaryLogin" VARCHAR(32);'); } catch (e) { console.warn('[DB] primaryLogin column:', e.message); }
       
       // Add editStatus to bank_accounts
       try {

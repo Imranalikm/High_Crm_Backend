@@ -13,6 +13,8 @@ const UserPreference = sequelize.define('UserPreference', {
   zipCode: { type: DataTypes.STRING(20), allowNull: true },
   timezone: { type: DataTypes.STRING(40), allowNull: true },
   language: { type: DataTypes.STRING(8), allowNull: true },
+  // MT5 login the client chose to feature on their dashboard
+  primaryLogin: { type: DataTypes.STRING(32), allowNull: true },
   // { emailLogin, emailSecurity, emailTickets, emailMarketing, platformMaint, platformAnnounce, platformReport, tradeExecution, tradeMargin, dailyDigest }
   notifications: { type: DataTypes.JSONB, allowNull: true },
 }, {

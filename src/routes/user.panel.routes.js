@@ -24,6 +24,7 @@ router.get('/preferences', account.getPreferences);
 router.put('/preferences', account.updatePreferences);
 router.put('/password', account.changePassword);
 router.get('/overview', account.getOverview);
+router.put('/primary-account', account.setPrimaryAccount);
 router.get('/activity', account.getActivity);
 
 // Trading details (read-only, own accounts only)

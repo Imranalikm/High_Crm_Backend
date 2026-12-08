@@ -175,7 +175,7 @@ async function changePassword(req, res, next) {
 async function getOverview(req, res, next) {
   try {
     const userId = req.user.id;
-    const [user, accountRows, kyc, depTotals, wdTotals, monthlyDeposits, monthlyWithdrawals, pendingOps] = await Promise.all([
+    const [user, accountRows, kyc, depTotals, wdTotals, monthlyDeposits, monthlyWithdrawals, pendingOps, pref] = await Promise.all([
       User.findByPk(userId, { attributes: ['id', 'name', 'email', 'country', 'wallet_balance', 'createdAt'] }),
       ownAccounts(userId),
       Kyc.findOne({ where: { userId }, order: [['createdAt', 'DESC']], attributes: ['status', 'rejectionReason', 'reviewedAt'] }),
@@ -192,6 +192,7 @@ async function getOverview(req, res, next) {
         group: [literal('1')], order: [[literal('1'), 'ASC']], raw: true,
       }),
       BalanceOperation.count({ where: { userId, status: 'completed' } }),
+      UserPreference.findOne({ where: { userId }, attributes: ['primaryLogin'] }),
     ]);
 
     const accounts = accountRows.map(accountView);
@@ -207,6 +208,9 @@ async function getOverview(req, res, next) {
     const logins = accounts.map((a) => a.login);
     const openPositions = mt5Stream.positionsForLogins(logins);
     const wallet = round2(num(user.wallet_balance));
+    // Chosen primary if the client still owns it, otherwise the first live account, else the first account
+    const primaryLogin = (accounts.find((a) => a.login === pref?.primaryLogin)
+      || live[0] || accounts[0])?.login || null;
 
     // Last 6 calendar months, filled with 0 where there was nothing
     const months = [];
@@ -232,6 +236,8 @@ async function getOverview(req, res, next) {
           portfolio: round2(wallet + sum(live, 'balance')),
         },
         accounts,
+        primaryLogin,
+        primaryIsDefault: !accounts.some((a) => a.login === pref?.primaryLogin),
         trading: {
           openPositions: openPositions.length,
           floatingProfit: round2(openPositions.reduce((s, p) => s + num(p.profit), 0)),
@@ -284,4 +290,18 @@ async function getActivity(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { getPreferences, updatePreferences, changePassword, getOverview, getActivity, ownAccounts, accountView };
+/** PUT /panel/primary-account  { login } */
+async function setPrimaryAccount(req, res, next) {
+  try {
+    const login = String(req.body?.login || '').trim();
+    if (!login) return res.status(400).json({ success: false, message: 'Choose an account.' });
+    const owned = (await ownAccounts(req.user.id)).some((a) => String(a.accountid) === login);
+    if (!owned) return res.status(404).json({ success: false, message: 'Account not found.' });
+    const existing = await UserPreference.findOne({ where: { userId: req.user.id } });
+    if (existing) await existing.update({ primaryLogin: login });
+    else await UserPreference.create({ userId: req.user.id, primaryLogin: login });
+    return res.json({ success: true, message: 'Primary account updated.', data: { primaryLogin: login } });
+  } catch (err) { next(err); }
+}
+
+module.exports = { setPrimaryAccount, getPreferences, updatePreferences, changePassword, getOverview, getActivity, ownAccounts, accountView };
