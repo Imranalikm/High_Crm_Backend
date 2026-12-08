@@ -61,9 +61,8 @@ const initSocket = (server) => {
       socket.emit('mt5:status', mt5Stream.status());
     });
 
-    // Admin asks for the full list of open MT5 positions
+    // Open MT5 positions: everything for staff, only the user's own accounts for clients
     socket.on('mt5:positions:snapshot', () => {
-      if (!socket.user.role || socket.user.role.type === 'user') return;
       const mt5Stream = require('../services/mt5Stream');
       socket.emit('mt5:positions', { reset: true, upsert: mt5Stream.positionsSnapshotFor(socket.user), remove: [] });
       socket.emit('mt5:status', mt5Stream.status());

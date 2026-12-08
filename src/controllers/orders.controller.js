@@ -124,7 +124,7 @@ const getOrderHistory = async (req, res) => {
     if (range.error) return res.status(400).json({ success: false, message: range.error });
     const { from, to } = range;
 
-    const byLogin = await crmAccounts(req.query.login);
+    const byLogin = await crmAccounts(req.query.login, req.query.userId);
     const logins = [...byLogin.keys()].map(Number).filter(Number.isFinite);
     if (!logins.length) return res.json({ success: true, data: [], range: { from: ymd(from), to: ymd(to) } });
 
@@ -166,4 +166,4 @@ const getOrderHistory = async (req, res) => {
   }
 };
 
-module.exports = { getPendingOrders, getOrderHistory };
+module.exports = { getPendingOrders, getOrderHistory, normalizePending };

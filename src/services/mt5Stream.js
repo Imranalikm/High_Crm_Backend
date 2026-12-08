@@ -50,6 +50,7 @@ const positions = new Map();       // positionId -> position
 let pendingPosUpserts = new Map(); // positionId -> position
 let pendingPosRemovals = new Set();// positionId
 let positionsReset = false;        // tell admins to drop their list (after reconnect)
+let pendingPosRemovalOwners = new Map(); // positionId -> userId, so a closed position reaches its owner
 const unknownPositionTypes = new Set();
 
 let started = false;
@@ -209,6 +210,8 @@ function removePosition(id) {
   ibTradeNotifier.tradeClosed(closed.login, owners.get(closed.login));
   pendingPosUpserts.delete(id);
   pendingPosRemovals.add(id);
+  const owner = owners.get(closed.login);
+  if (owner) pendingPosRemovalOwners.set(id, owner);
 }
 
 const positionsFeed = createFeed({
@@ -220,6 +223,7 @@ const positionsFeed = createFeed({
     positions.clear();
     pendingPosUpserts = new Map();
     pendingPosRemovals = new Set();
+    pendingPosRemovalOwners = new Map();
     positionsReset = true;
   },
   onMessage: (msg) => {
@@ -278,9 +282,38 @@ function flush() {
       upsert: positionsReset ? [...positions.values()] : [...pendingPosUpserts.values()],
       remove: [...pendingPosRemovals],
     });
+
+    // Each client only receives their own accounts' positions
+    const userIds = new Set();
+    const upserts = positionsReset ? [...positions.values()] : [...pendingPosUpserts.values()];
+    const upsertsByUser = new Map();
+    upserts.forEach((p) => {
+      const uid = owners.get(p.login);
+      if (!uid) return;
+      userIds.add(uid);
+      if (!upsertsByUser.has(uid)) upsertsByUser.set(uid, []);
+      upsertsByUser.get(uid).push(p);
+    });
+    const removalsByUser = new Map();
+    pendingPosRemovalOwners.forEach((uid, id) => {
+      userIds.add(uid);
+      if (!removalsByUser.has(uid)) removalsByUser.set(uid, []);
+      removalsByUser.get(uid).push(id);
+    });
+    // After a feed reconnect every client gets a clean list (even if they now have no positions)
+    if (positionsReset) new Set(owners.values()).forEach((uid) => uid && userIds.add(uid));
+    for (const uid of userIds) {
+      io.to(`user_${uid}`).emit('mt5:positions', {
+        reset: positionsReset,
+        upsert: upsertsByUser.get(uid) || [],
+        remove: removalsByUser.get(uid) || [],
+      });
+    }
+
     positionsReset = false;
     pendingPosUpserts = new Map();
     pendingPosRemovals = new Set();
+    pendingPosRemovalOwners = new Map();
   }
 }
 
@@ -335,9 +368,10 @@ function snapshotFor(user) {
   return all.filter((a) => owners.get(a.login) === user.id);
 }
 
-/** Full open-positions list (staff only). */
+/** Open positions a given socket user may see: everything for staff, only their own accounts for clients. */
 function positionsSnapshotFor(user) {
-  return isStaff(user) ? [...positions.values()] : [];
+  const all = [...positions.values()];
+  return isStaff(user) ? all : all.filter((p) => owners.get(p.login) === user.id);
 }
 
 /** Open positions on these logins (IB CRM integration). Only this CRM's accounts are held. */
