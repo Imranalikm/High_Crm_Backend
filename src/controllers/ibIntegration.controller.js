@@ -5,7 +5,7 @@ const { fetchSymbols } = require('../utils/mt5Symbols');
 const { fetchGroups } = require('../utils/mt5Groups');
 const { withGroups } = require('../services/ibTradeGroups.service');
 const mt5Stream = require('../services/mt5Stream');
-const { listUnreferredAccounts, setClientReferral, ReferralError } = require('../services/ibUnreferred.service');
+const { listUnreferredClients, setClientReferral, ReferralError } = require('../services/ibUnreferred.service');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -164,9 +164,9 @@ const getGroups = handle(async (req, res) => {
   return res.json({ success: true, message: 'Groups.', data: { groups: await fetchGroups() } });
 });
 
-// Read-only: live accounts whose owner has no IB referral code, so the IB CRM never sees them.
-const getUnreferredAccounts = handle(async (req, res) => {
-  return res.json({ success: true, message: 'Unreferred accounts.', data: await listUnreferredAccounts() });
+// Read-only: CRM clients with no IB referral code, so the IB CRM can map them to an IB.
+const getUnreferredClients = handle(async (req, res) => {
+  return res.json({ success: true, message: 'Unreferred clients.', data: await listUnreferredClients() });
 });
 
 // Staff in the IB CRM assigned this client to an IB: store its code (never overwriting one unseen).
@@ -187,6 +187,6 @@ module.exports = {
   getSymbols,
   getGroups,
   getPositions,
-  getUnreferredAccounts,
+  getUnreferredClients,
   postClientReferral,
 };

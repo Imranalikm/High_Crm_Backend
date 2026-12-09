@@ -14,7 +14,7 @@ router.post('/trades', controller.postTrades);
 router.get('/symbols', controller.getSymbols);
 router.get('/groups', controller.getGroups);
 router.get('/positions', controller.getPositions);
-router.get('/unreferred-accounts', controller.getUnreferredAccounts);
+router.get('/unreferred-clients', controller.getUnreferredClients);
 router.post('/clients/:id/referral', controller.postClientReferral);
 
 module.exports = router;

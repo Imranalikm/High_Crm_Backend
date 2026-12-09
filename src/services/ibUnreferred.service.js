@@ -4,8 +4,8 @@ const { ClientReferral, User } = require('../models');
 const { getIbClient } = require('./ibClients.service');
 
 /*
- * For the IB CRM's "unmapped accounts": live MT5 accounts whose owner signed up without an IB
- * referral code (so the IB CRM never sees them or their trades), and setting a client's referral
+ * For the IB CRM's "unmapped clients": CRM clients who signed up without an IB referral code (so
+ * the IB CRM never sees them or their trades), and setting a client's referral
  * code when staff assign them to an IB. The referral row is the only thing written here.
  */
 
@@ -20,32 +20,41 @@ class ReferralError extends Error {
   }
 }
 
-/** Live trading accounts (not IB payout accounts) of CRM users with no referral code. */
-async function listUnreferredAccounts() {
+/**
+ * CRM clients with no IB referral code, one row per client, for the IB CRM's "unmapped clients".
+ * A client is a user with the plain `User` role (or none); admins and the CRM users that back an
+ * IB's own account are left out. A client with no trading account yet is listed too, with no
+ * logins. Logins are live trading accounts only, never an IB's payout account.
+ */
+async function listUnreferredClients() {
   const rows = await sequelize.query(
-    `SELECT a.accountid AS login, a."groupName" AS "group", a."createdAt" AS opened_at,
-            u.id AS user_id, u.name, u.email, u.country, u."createdAt" AS registered_at
-     FROM mt5_accounts a
-     JOIN users u ON u.id = a."userId"
-     WHERE a."accountType" = 'LIVE' AND a.status = 'LIVE'
-       AND a.accountid NOT LIKE 'PENDING-%'
-       AND NOT EXISTS (SELECT 1 FROM ib_account_refs r WHERE r."payoutLogin" = a.accountid)
-       AND NOT EXISTS (SELECT 1 FROM client_referrals cr WHERE cr."userId" = a."userId")
-     ORDER BY a."createdAt" DESC
+    `SELECT u.id AS user_id, u.name, u.email, u.country, u."createdAt" AS registered_at,
+            COALESCE(array_agg(a.accountid ORDER BY a."createdAt")
+                     FILTER (WHERE a.accountid IS NOT NULL), '{}') AS logins
+     FROM users u
+     LEFT JOIN roles r ON r.id = u."roleId"
+     LEFT JOIN mt5_accounts a
+            ON a."userId" = u.id AND a."accountType" = 'LIVE' AND a.status = 'LIVE'
+           AND a.accountid NOT LIKE 'PENDING-%'
+           AND NOT EXISTS (SELECT 1 FROM ib_account_refs p WHERE p."payoutLogin" = a.accountid)
+     WHERE (u."roleId" IS NULL OR r.name = 'User')
+       AND u.email IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM client_referrals cr WHERE cr."userId" = u.id)
+       AND NOT EXISTS (SELECT 1 FROM ib_account_refs ir WHERE ir."userId" = u.id)
+     GROUP BY u.id
+     ORDER BY u."createdAt" DESC
      LIMIT :limit`,
     { replacements: { limit: MAX_ROWS + 1 }, type: QueryTypes.SELECT }
   );
   const truncated = rows.length > MAX_ROWS;
   return {
-    accounts: rows.slice(0, MAX_ROWS).map((row) => ({
-      login: String(row.login),
-      group: row.group || '',
-      openedAt: row.opened_at,
+    clients: rows.slice(0, MAX_ROWS).map((row) => ({
       clientId: String(row.user_id),
       name: row.name || '',
       email: row.email || '',
       country: row.country || null,
       registeredAt: row.registered_at,
+      logins: (row.logins || []).map(String),
     })),
     truncated,
   };
@@ -82,4 +91,4 @@ async function setClientReferral(userId, referralCode, expectedCurrent) {
   return getIbClient(String(userId));
 }
 
-module.exports = { listUnreferredAccounts, setClientReferral, ReferralError };
+module.exports = { listUnreferredClients, setClientReferral, ReferralError };
