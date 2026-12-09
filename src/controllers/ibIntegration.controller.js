@@ -2,6 +2,7 @@ const { createIbAccount, getIbAccount, IbAccountError } = require('../services/i
 const { listIbClients, getIbClient, InvalidCursorError } = require('../services/ibClients.service');
 const { fetchTradeHistory } = require('../utils/mt5TradeHistory');
 const { fetchSymbols } = require('../utils/mt5Symbols');
+const { fetchGroups } = require('../utils/mt5Groups');
 const mt5Stream = require('../services/mt5Stream');
 const { listUnreferredAccounts, setClientReferral, ReferralError } = require('../services/ibUnreferred.service');
 
@@ -157,6 +158,21 @@ const getSymbols = handle(async (req, res) => {
   }
 });
 
+// Read-only: the MT5 account groups, for the IB CRM's commission rules.
+const getGroups = handle(async (req, res) => {
+  try {
+    const groups = await fetchGroups();
+    return res.json({ success: true, message: 'Groups.', data: { groups } });
+  } catch (err) {
+    console.error('[IB CRM groups] MT5 gateway failed:', err.message);
+    return res.status(502).json({
+      success: false,
+      code: 'GATEWAY_ERROR',
+      message: err.gateway ? err.message : 'The MT5 gateway did not answer.',
+    });
+  }
+});
+
 // Read-only: live accounts whose owner has no IB referral code, so the IB CRM never sees them.
 const getUnreferredAccounts = handle(async (req, res) => {
   return res.json({ success: true, message: 'Unreferred accounts.', data: await listUnreferredAccounts() });
@@ -178,6 +194,7 @@ module.exports = {
   getClient,
   postTrades,
   getSymbols,
+  getGroups,
   getPositions,
   getUnreferredAccounts,
   postClientReferral,
