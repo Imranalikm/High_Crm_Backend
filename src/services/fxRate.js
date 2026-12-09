@@ -1,35 +1,68 @@
 /**
- * USD → INR rate from a public FX API, kept in payment_method_settings.
+ * USD → INR rate from xchangeapi.com, kept in payment_method_settings and pushed to every open page.
  *
- * - Sources (in order): open.er-api.com, then frankfurter.dev. First one that answers with a sane number wins.
- * - Auto mode: the rate clients are converted at = market rate × (1 + margin%), refreshed every hour.
+ * - Primary source: https://api.xchangeapi.com/latest?base=USD with the key in XCHANGE_API_KEY (sent as the `api-key` header).
+ *   Fallbacks (open.er-api.com, frankfurter.dev) are used only while the primary fails, and say so in the log and the admin panel.
+ * - Real time: refreshed every FX_REFRESH_SECONDS (default 60). Each change is emitted over Socket.IO
+ *   ("fx:rate" to everyone, "fx:rateInfo" with margin and market rate to admins), so open pages update without a reload.
+ * - Auto mode: the rate clients are converted at = market rate × (1 + margin%).
  * - Manual mode: the admin's own rate is used and the API is only fetched for display.
  * - A new market rate that jumps >10% from the previous one is rejected (bad data guard).
- * - In auto mode a rate older than STALE_MS is not used (INR deposits switch off) rather than risk a wrong conversion.
+ * - In auto mode a rate older than FX_STALE_MINUTES (default 60) is not used (INR deposits switch off) rather than risk a wrong conversion.
  */
 const axios = require('axios');
 
-const SOURCES = [
+const REFRESH_MS = Math.max(10, Number(process.env.FX_REFRESH_SECONDS) || 60) * 1000;
+const STALE_MS = Math.max(5, Number(process.env.FX_STALE_MINUTES) || 60) * 60 * 1000;
+const RATE_LIMIT_BACKOFF_MS = 5 * 60 * 1000;
+const MAX_JUMP = 0.10;
+
+// Different providers nest the rates differently; accept the common shapes.
+const pickInr = (d) => d?.rates?.INR ?? d?.data?.rates?.INR ?? d?.conversion_rates?.INR ?? d?.result?.rates?.INR;
+
+const FALLBACK_SOURCES = [
   { name: 'open.er-api.com', url: 'https://open.er-api.com/v6/latest/USD', pick: (d) => d?.result === 'success' && d?.rates?.INR },
   { name: 'frankfurter.dev', url: 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR', pick: (d) => d?.rates?.INR },
 ];
-const REFRESH_MS = 60 * 60 * 1000;
-const STALE_MS = 48 * 60 * 60 * 1000;
-const MAX_JUMP = 0.10;
+
+let backoffUntil = 0;       // set after a 429 from the primary source
+let warnedNoKey = false;
+let lastPublishedRate = null;
+
+function sources() {
+  const key = (process.env.XCHANGE_API_KEY || '').trim();
+  if (!key && !warnedNoKey) {
+    warnedNoKey = true;
+    console.warn('[FX] XCHANGE_API_KEY is not set: using the free fallback sources. Add the key to .env for the xchangeapi.com feed.');
+  }
+  const primary = key && Date.now() >= backoffUntil
+    ? [{ name: 'xchangeapi.com', url: 'https://api.xchangeapi.com/latest?base=USD', headers: { 'api-key': key }, pick: pickInr, primary: true }]
+    : [];
+  return [...primary, ...FALLBACK_SOURCES];
+}
 
 const round4 = (n) => Math.round(n * 10000) / 10000;
 const sane = (n) => Number.isFinite(n) && n >= 10 && n <= 1000;
 
 async function fetchMarketRate() {
   const errors = [];
-  for (const src of SOURCES) {
+  for (const src of sources()) {
     try {
-      const { data } = await axios.get(src.url, { timeout: 8000 });
+      const { data } = await axios.get(src.url, { timeout: 8000, headers: src.headers });
       const rate = Number(src.pick(data));
-      if (sane(rate)) return { rate, source: src.name };
-      errors.push(`${src.name}: unexpected response`);
+      if (sane(rate)) {
+        if (!src.primary && errors.length && (process.env.XCHANGE_API_KEY || '').trim()) console.warn(`[FX] xchangeapi.com unavailable, using ${src.name}: ${errors.join('; ')}`);
+        return { rate, source: src.name };
+      }
+      const keys = data && typeof data === 'object' ? Object.keys(data).join(',') : typeof data;
+      errors.push(`${src.name}: unexpected response (${keys})`);
     } catch (err) {
-      errors.push(`${src.name}: ${err.message}`);
+      if (src.primary && err.response?.status === 429) {
+        backoffUntil = Date.now() + RATE_LIMIT_BACKOFF_MS;
+        errors.push(`${src.name}: rate limit reached, pausing it for 5 minutes`);
+      } else {
+        errors.push(`${src.name}: ${err.response?.status ? `HTTP ${err.response.status}` : err.message}`);
+      }
     }
   }
   throw new Error(`Could not fetch the USD/INR rate (${errors.join('; ')})`);
@@ -54,7 +87,13 @@ async function recomputeEffective(settings) {
 }
 
 /** Fetch the market rate now and store it. Throws if no source works. */
+let inflight = null;
 async function refreshRate() {
+  if (!inflight) inflight = doRefresh().finally(() => { inflight = null; });
+  return inflight;
+}
+
+async function doRefresh() {
   const settings = await getSettings();
   const { rate, source } = await fetchMarketRate();
 
@@ -66,7 +105,10 @@ async function refreshRate() {
   const updates = { usdInrMarketRate: round4(rate), usdInrRateUpdatedAt: new Date(), usdInrRateSource: source };
   if (settings.usdInrMode === 'auto') updates.usdInrRate = applyMargin(rate, settings.usdInrMarginPct);
   await settings.update(updates);
-  console.log(`[FX] USD/INR market ${rate} (${source})${settings.usdInrMode === 'auto' ? `, client rate ${updates.usdInrRate}` : ' (manual mode)'}`);
+  if (round4(rate) !== previous) {
+    console.log(`[FX] USD/INR market ${rate} (${source})${settings.usdInrMode === 'auto' ? `, client rate ${updates.usdInrRate}` : ' (manual mode)'}`);
+  }
+  publish(settings);
   return settings;
 }
 
@@ -93,16 +135,39 @@ function describe(s) {
     source: s.usdInrRateSource || null,
     updatedAt,
     stale: s.usdInrMode === 'auto' && (age === null || age >= STALE_MS),
-    delayed: s.usdInrMode === 'auto' && age !== null && age >= 3 * REFRESH_MS, // fetches have been failing for 3+ hours
+    delayed: s.usdInrMode === 'auto' && age !== null && age >= Math.max(5 * REFRESH_MS, 5 * 60 * 1000), // several refreshes in a row have failed
   };
+}
+
+/** Push the current rate to every open page. Clients only get the rate they are converted at; admins also get margin and market rate. */
+function publish(settings, { force = false } = {}) {
+  try {
+    const { getIo } = require('../config/socket');
+    const io = getIo();
+    const info = describe(settings);
+    const effective = info.mode === 'auto' && info.stale ? 0 : info.rate;
+    if (force || effective !== lastPublishedRate) {
+      lastPublishedRate = effective;
+      io.emit('fx:rate', { usdInrRate: effective, updatedAt: info.updatedAt });
+    }
+    io.to('admin_room').emit('fx:rateInfo', info);
+  } catch { /* socket server not started yet */ }
 }
 
 let timer = null;
 function start() {
-  const tick = () => refreshRate().catch((err) => console.warn('[FX] refresh failed:', err.message));
-  setTimeout(tick, 10 * 1000);
-  timer = setInterval(tick, REFRESH_MS);
+  const tick = async () => {
+    try {
+      await refreshRate();
+    } catch (err) {
+      console.warn('[FX] refresh failed:', err.message);
+      try { publish(await getSettings()); } catch { /* ignore */ }  // tells open pages if the rate has gone stale
+    }
+    timer = setTimeout(tick, REFRESH_MS);  // next run only after this one finished: no overlapping requests
+    timer.unref?.();
+  };
+  timer = setTimeout(tick, 3 * 1000);
   timer.unref?.();
 }
 
-module.exports = { start, refreshRate, getEffectiveRate, recomputeEffective, describe };
+module.exports = { start, refreshRate, getEffectiveRate, recomputeEffective, describe, publish, _fetchMarketRate: fetchMarketRate };

@@ -420,6 +420,7 @@ async function updateTypeSettings(req, res, next) {
         await settings.reload();
       }
     }
+    fx.publish(settings, { force: true });
     return res.status(200).json({
       success: true,
       warning,

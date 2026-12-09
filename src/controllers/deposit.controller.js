@@ -153,6 +153,11 @@ const createDeposit = async (req, res) => {
       if (!inrAllowed) return fail(400, 'INR is only available for UPI and Indian bank transfers.');
       const rate = await getUsdInrRate();
       if (!rate) return fail(400, 'INR deposits are not available right now. Please pay in USD.');
+      // The client sends the rate it displayed; if the live rate has moved more than 0.3% since, ask for a fresh confirmation
+      const shown = Number(req.body.expectedRate);
+      if (shown > 0 && Math.abs(rate - shown) / shown > 0.003) {
+        return fail(409, `The exchange rate just changed to ₹${rate} per $1. Please review the amount and submit again.`);
+      }
       originalAmount = round2(entered);
       exchangeRate = rate;
       usdAmount = round2(originalAmount / rate);
