@@ -3,6 +3,7 @@ const { listIbClients, getIbClient, InvalidCursorError } = require('../services/
 const { fetchTradeHistory } = require('../utils/mt5TradeHistory');
 const { fetchSymbols } = require('../utils/mt5Symbols');
 const { fetchGroups } = require('../utils/mt5Groups');
+const { withGroups } = require('../services/ibTradeGroups.service');
 const mt5Stream = require('../services/mt5Stream');
 const { listUnreferredAccounts, setClientReferral, ReferralError } = require('../services/ibUnreferred.service');
 
@@ -91,7 +92,7 @@ const postTrades = handle(async (req, res) => {
     return invalid(res, 'from and to must be dates (YYYY-MM-DD), from on or before to.');
   }
   try {
-    const trades = await fetchTradeHistory(logins, from, to);
+    const trades = await withGroups(await fetchTradeHistory(logins, from, to));
     return res.json({ success: true, message: 'Trades.', data: { trades } });
   } catch (err) {
     console.error('[IB CRM trades] MT5 gateway failed:', err.message);
@@ -158,19 +159,9 @@ const getSymbols = handle(async (req, res) => {
   }
 });
 
-// Read-only: the MT5 account groups, for the IB CRM's commission rules.
+// Read-only: the CRM's account groups, for the IB CRM's commission rules.
 const getGroups = handle(async (req, res) => {
-  try {
-    const groups = await fetchGroups();
-    return res.json({ success: true, message: 'Groups.', data: { groups } });
-  } catch (err) {
-    console.error('[IB CRM groups] MT5 gateway failed:', err.message);
-    return res.status(502).json({
-      success: false,
-      code: 'GATEWAY_ERROR',
-      message: err.gateway ? err.message : 'The MT5 gateway did not answer.',
-    });
-  }
+  return res.json({ success: true, message: 'Groups.', data: { groups: await fetchGroups() } });
 });
 
 // Read-only: live accounts whose owner has no IB referral code, so the IB CRM never sees them.
