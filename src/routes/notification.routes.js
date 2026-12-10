@@ -14,6 +14,8 @@ const {
   markAllAsRead
 } = require('../controllers/notification.controller');
 
+const broadcast = require('../controllers/broadcast.controller');
+
 const authenticateToken = require('../middlewares/auth.middleware');
 const requirePermission = require('../middlewares/rbac.middleware');
 
@@ -31,7 +33,16 @@ router.post('/templates', requirePermission('platform_settings', 'edit'), create
 router.put('/templates/:id', requirePermission('platform_settings', 'edit'), updateTemplate);
 router.delete('/templates/:id', requirePermission('platform_settings', 'edit'), deleteTemplate);
 
+// Manual notifications (staff). Clients reach this router, so each route needs its guard.
+router.post('/broadcasts', requirePermission('platform_settings', 'edit'), broadcast.send);
+router.post('/broadcasts/preview', requirePermission('platform_settings', 'view'), broadcast.preview);
+router.get('/broadcasts', requirePermission('platform_settings', 'view'), broadcast.history);
+router.get('/broadcasts/options', requirePermission('platform_settings', 'view'), broadcast.options);
+router.get('/broadcasts/clients', requirePermission('platform_settings', 'view'), broadcast.clients);
+router.post('/broadcasts/:id/withdraw', requirePermission('platform_settings', 'edit'), broadcast.withdraw);
+
 // App Notification endpoints
+router.get('/announcements/unread', broadcast.unread);
 router.get('/unread', getUnreadNotifications);
 router.get('/my', getMyNotifications);
 router.put('/mark-all-read', markAllAsRead);

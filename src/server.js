@@ -83,8 +83,16 @@ async function startServer() {
       console.warn('[Database] Optional sync warning:', e.message);
     }
 
+    // Manual notifications: sync() never adds a column to an existing table
+    try {
+      await sequelize.query('ALTER TABLE IF EXISTS "app_notifications" ADD COLUMN IF NOT EXISTS "broadcastId" INTEGER;');
+    } catch (e) {
+      console.warn('[Database] app_notifications.broadcastId warning:', e.message);
+    }
+
     await sequelize.sync({ alter: false });
     console.log('[Database] Models synchronized with schema.');
+    await sequelize.query('CREATE INDEX IF NOT EXISTS "app_notifications_broadcast_id" ON "app_notifications" ("broadcastId");');
 
     // Seed database with initial roles, modules, permissions matrix and default Super Admin user
     await seedDatabase();

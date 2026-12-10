@@ -26,6 +26,11 @@ const AppNotification = sequelize.define('AppNotification', {
     defaultValue: 'system',
     comment: 'e.g. registration, deposit, ticket, system'
   },
+  broadcastId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    comment: 'Set on copies of a manual notification (notification_broadcasts.id)'
+  },
   isRead: {
     type: DataTypes.BOOLEAN,
     allowNull: false,

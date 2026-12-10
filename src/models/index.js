@@ -16,6 +16,7 @@ const Withdrawal = require('./Withdrawal');
 const NotificationSetting = require('./NotificationSetting');
 const NotificationTemplate = require('./NotificationTemplate');
 const AppNotification = require('./AppNotification');
+const NotificationBroadcast = require('./NotificationBroadcast');
 const BankAccount = require('./BankAccount');
 const DemoAccountSetting = require('./DemoAccountSetting');
 const BalanceOperation = require('./BalanceOperation');
@@ -119,6 +120,8 @@ NotificationTemplate.belongsTo(User, { as: 'updater', foreignKey: 'updatedBy' })
 
 // AppNotification association
 AppNotification.belongsTo(User, { as: 'user', foreignKey: 'userId' });
+NotificationBroadcast.hasMany(AppNotification, { as: 'deliveries', foreignKey: 'broadcastId', constraints: false });
+NotificationBroadcast.belongsTo(User, { as: 'sender', foreignKey: 'sentBy', constraints: false });
 User.hasMany(AppNotification, { as: 'notifications', foreignKey: 'userId' });
 
 // User <-> BankAccount association
@@ -148,6 +151,7 @@ module.exports = {
   NotificationSetting,
   NotificationTemplate,
   AppNotification,
+  NotificationBroadcast,
   BankAccount,
   DemoAccountSetting,
   BalanceOperation,
