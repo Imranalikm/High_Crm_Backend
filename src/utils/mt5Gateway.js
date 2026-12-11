@@ -15,6 +15,7 @@ const READ_ONLY_PATHS = [
   /^\/Home\/getPendingOrder\/[^/]+$/,
   /^\/Home\/tradeHistoryByLoginTime$/, // POST, but it only queries
   /^\/Home\/getSymbolInfo\/[^/]+$/,
+  /^\/Home\/getManagerSymbolGroup\?groupname=[^&]+$/, // GET; lists the symbols each group may trade
 ];
 
 const LOGIN_CHUNK = 200;

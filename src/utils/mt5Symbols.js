@@ -1,9 +1,14 @@
 const { gatewayRead } = require('./mt5Gateway');
+const { CrmGroup } = require('../models');
 
 /*
- * Read-only: every symbol on the MT5 server, from the gateway's getSymbolInfo endpoint, for the
- * IB CRM's asset classes. Goes through mt5Gateway, so it uses the active MT5 server and can only
- * ever call read-only endpoints.
+ * Read-only: the symbols our CRM groups can trade, for the IB CRM's asset classes. Goes through
+ * mt5Gateway, so it uses the active MT5 server and can only ever call read-only endpoints.
+ *
+ * The details of each symbol come from the gateway's getSymbolInfo endpoint. Which symbols are
+ * listed comes from getManagerSymbolGroup: only symbols that appear in the symbol list of an
+ * active CRM group (crm_groups.mt5GroupName) are returned. The gateway lists a group's symbols by
+ * path, and a trailing `*` (e.g. `Markets\Stocks\*`) covers everything under that folder.
  *
  * Every number is passed on as a string, so the IB CRM never sees a float. Volumes stay in MT5
  * units (1/10,000 of a lot); the IB CRM converts them to lots.
@@ -27,10 +32,13 @@ function toRow(row) {
   };
 }
 
-async function fetchSymbols() {
+const norm = (value) => asText(value).trim().replace(/\//g, '\\').toLowerCase();
+
+/** A gateway read; a body the gateway sent with an error status is still checked for its retcode. */
+async function read(path) {
   let data;
   try {
-    data = await gatewayRead('get', '/Home/getSymbolInfo/*');
+    data = await gatewayRead('get', path);
   } catch (err) {
     const retcode = err.response?.data?.retcode;
     if (!retcode) throw err;
@@ -41,9 +49,46 @@ async function fetchSymbols() {
     error.gateway = true;
     throw error;
   }
+  return data;
+}
+
+/**
+ * The paths each of our CRM groups may trade, as `{ exact: Set, prefixes: [] }`. Groups the CRM
+ * doesn't offer (inactive, deleted, or unknown to it) are ignored.
+ */
+async function fetchCrmGroupPaths() {
+  const crmGroups = await CrmGroup.findAll({
+    where: { isDeleted: false, groupStatus: 'Active' },
+    attributes: ['mt5GroupName'],
+    raw: true,
+  });
+  const wanted = new Set(crmGroups.map((row) => norm(row.mt5GroupName)).filter(Boolean));
+
+  const data = await read('/Home/getManagerSymbolGroup?groupname=*');
+  const exact = new Set();
+  const prefixes = [];
+  for (const group of Array.isArray(data?.groups) ? data.groups : []) {
+    if (!wanted.has(norm(group.groupname))) continue;
+    for (const entry of Array.isArray(group.symbols) ? group.symbols : []) {
+      const path = norm(entry);
+      if (path.endsWith('*')) prefixes.push(path.slice(0, -1));
+      else if (path) exact.add(path);
+    }
+  }
+  return { exact, prefixes };
+}
+
+async function fetchSymbols() {
+  const allowed = await fetchCrmGroupPaths();
+  const data = await read('/Home/getSymbolInfo/*');
+
+  const inCrmGroups = (row) => {
+    const path = norm(row.path);
+    return allowed.exact.has(path) || allowed.prefixes.some((prefix) => path.startsWith(prefix));
+  };
   return (Array.isArray(data?.symbols) ? data.symbols : [])
     .map(toRow)
-    .filter((row) => row.symbol !== '');
+    .filter((row) => row.symbol !== '' && inCrmGroups(row));
 }
 
 module.exports = { fetchSymbols };
