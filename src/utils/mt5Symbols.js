@@ -67,14 +67,19 @@ async function fetchCrmGroupPaths() {
   const data = await read('/Home/getManagerSymbolGroup?groupname=*');
   const exact = new Set();
   const prefixes = [];
+  const matched = [];
   for (const group of Array.isArray(data?.groups) ? data.groups : []) {
     if (!wanted.has(norm(group.groupname))) continue;
+    matched.push(`${group.groupname} (${Array.isArray(group.symbols) ? group.symbols.length : 0})`);
     for (const entry of Array.isArray(group.symbols) ? group.symbols : []) {
       const path = norm(entry);
       if (path.endsWith('*')) prefixes.push(path.slice(0, -1));
       else if (path) exact.add(path);
     }
   }
+  console.log(
+    `[IB CRM symbols] CRM groups wanted: ${wanted.size}; matched on the gateway: ${matched.join(', ') || 'none'}`,
+  );
   return { exact, prefixes };
 }
 
