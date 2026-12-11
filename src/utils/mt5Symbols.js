@@ -7,7 +7,7 @@ const { CrmGroup } = require('../models');
  *
  * The details of each symbol come from the gateway's getSymbolInfo endpoint. Which symbols are
  * listed comes from getManagerSymbolGroup: only symbols that appear in the symbol list of an
- * active CRM group (crm_groups.mt5GroupName) are returned. The gateway lists a group's symbols by
+ * active, non-demo CRM group (crm_groups.mt5GroupName) are returned. The gateway lists a group's symbols by
  * path, and a trailing `*` (e.g. `Markets\Stocks\*`) covers everything under that folder.
  *
  * Every number is passed on as a string, so the IB CRM never sees a float. Volumes stay in MT5
@@ -59,10 +59,19 @@ async function read(path) {
 async function fetchCrmGroupPaths() {
   const crmGroups = await CrmGroup.findAll({
     where: { isDeleted: false, groupStatus: 'Active' },
-    attributes: ['mt5GroupName'],
+    attributes: ['mt5GroupName', 'groupType'],
     raw: true,
   });
-  const wanted = new Set(crmGroups.map((row) => norm(row.mt5GroupName)).filter(Boolean));
+  // Demo groups never count: they are not for real trading, so they add no asset classes.
+  const isDemo = (row) =>
+    asText(row.groupType).trim().toLowerCase() === 'demo' ||
+    norm(row.mt5GroupName).split('\\').pop() === 'demo';
+  const wanted = new Set(
+    crmGroups
+      .filter((row) => !isDemo(row))
+      .map((row) => norm(row.mt5GroupName))
+      .filter(Boolean),
+  );
 
   const data = await read('/Home/getManagerSymbolGroup?groupname=*');
   const exact = new Set();
